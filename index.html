@@ -1,19 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-
-    <link
-      href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap"
-      rel="stylesheet"
-    />
-
+    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="styles.css" />
-
     <title>Refund</title>
   </head>
 
@@ -22,7 +15,7 @@
       <img src="./img/logo.svg" alt="Convert logo" class="logo" />
 
       <section>
-        <form>
+        <form id="refundForm">
           <h1>Solicitação de reembolso</h1>
           <p>
             Informe os dados da despesa para solicitar reembolso. A despesa será
@@ -49,13 +42,7 @@
 
             <fieldset>
               <legend>Valor da despesa</legend>
-              <input
-                type="text"
-                name="amount"
-                id="amount"
-                placeholder="0,00"
-                required
-              />
+              <input type="text" name="amount" id="amount" placeholder="0,00" required />
             </fieldset>
           </div>
 
@@ -66,27 +53,184 @@
           <header>
             <p>
               Minhas solicitações <i>&bullet;</i>
-              <span>0 despesas</span>
+              <span id="countLabel">0 despesas</span>
             </p>
-            <h2><small>R$</small>0,00</h2>
+            <h2 id="totalLabel"><small>R$</small>0,00</h2>
           </header>
 
-          <ul>
-            <li class="expense">
-              <img src="./img/food.svg" alt="Ícone de tipo da despesa" />
-
-              <div class="expense-info">
-                <strong>Almoço</strong>
-                <span>Alimentação</span>
-              </div>
-
-              <span class="expense-amount"><small>R$</small>1.420,57</span>
-
-              <img src="./img/remove.svg" alt="remover" class="remove-icon" />
-            </li>
-          </ul>
+          <ul id="list"></ul>
         </aside>
       </section>
     </main>
+
+    <!-- SCRIPT: funcionalidade -->
+    <script>
+      // ======= helpers de moeda (pt-BR) =======
+      const brlFormat = (n) =>
+        n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      const parseBRL = (txt) => {
+        if (!txt) return 0;
+        const onlyDigits = String(txt).replace(/[^0-9]/g, '');
+        return (onlyDigits ? parseInt(onlyDigits, 10) : 0) / 100;
+      };
+
+      // máscara ao digitar
+      const amountInput = document.getElementById('amount');
+      amountInput.addEventListener('input', (e) => {
+        const value = parseBRL(e.target.value);
+        e.target.value = brlFormat(value);
+      });
+
+      // ======= estado / storage =======
+      const STORAGE_KEY = 'refund:expenses:v1';
+
+      const expenses = []; // {id, name, category, amount}
+      const form = document.getElementById('refundForm');
+      const expenseInput = document.getElementById('expense');
+      const categorySelect = document.getElementById('category');
+      const listEl = document.getElementById('list');
+      const countLabel = document.getElementById('countLabel');
+      const totalLabel = document.getElementById('totalLabel');
+
+      const catLabels = {
+        food: 'Alimentação',
+        accommodation: 'Hospedagem',
+        services: 'Serviços',
+        transport: 'Transporte',
+        others: 'Outros',
+      };
+
+      const catIcons = {
+        food: './img/food.svg',
+        accommodation: './img/accommodation.svg',
+        services: './img/services.svg',
+        transport: './img/transport.svg',
+        others: './img/others.svg',
+      };
+
+      function saveToStorage() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(expenses));
+        } catch {}
+      }
+
+      function loadFromStorage() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) {
+            // limpa e repopula o array de estado
+            expenses.splice(0, expenses.length, ...arr.map((it) => ({
+              id: String(it.id),
+              name: String(it.name),
+              category: String(it.category),
+              amount: Number(it.amount) || 0,
+            })));
+          }
+        } catch {}
+      }
+
+      // ======= UI update =======
+      function updateSummary() {
+        const total = expenses.reduce((acc, it) => acc + it.amount, 0);
+        const qtd = expenses.length;
+        countLabel.textContent = `${qtd} despesa${qtd === 1 ? '' : 's'}`;
+        totalLabel.innerHTML = `<small>R$</small>${brlFormat(total)}`;
+      }
+
+      function createExpenseItemEl(item) {
+        const li = document.createElement('li');
+        li.className = 'expense';
+        li.dataset.id = item.id;
+
+        const iconSrc = catIcons[item.category] || catIcons.others;
+        const catLabel = catLabels[item.category] || catLabels.others;
+
+        li.innerHTML = `
+          <img src="${iconSrc}" alt="Ícone de tipo da despesa" />
+          <div class="expense-info">
+            <strong>${item.name}</strong>
+            <span>${catLabel}</span>
+          </div>
+          <span class="expense-amount"><small>R$</small>${brlFormat(item.amount)}</span>
+          <img src="./img/remove.svg" alt="remover" class="remove-icon" role="button" aria-label="Remover" />
+        `;
+
+        // click para remover
+        li.querySelector('.remove-icon').addEventListener('click', () => {
+          removeExpense(item.id);
+        });
+
+        return li;
+      }
+
+      function renderList() {
+        listEl.innerHTML = '';
+        expenses.forEach((it) => listEl.appendChild(createExpenseItemEl(it)));
+      }
+
+      function removeExpense(id) {
+        const idx = expenses.findIndex((e) => e.id === id);
+        if (idx >= 0) {
+          expenses.splice(idx, 1);
+          // remove do DOM
+          const li = listEl.querySelector(`li[data-id="${id}"]`);
+          if (li) li.remove();
+          updateSummary();
+          saveToStorage(); // <- persiste após remover
+        }
+      }
+
+      // ======= submit (FormData + fallback pros inputs) =======
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+
+        const data = new FormData(form);
+
+        // Lê do FormData; se algo vier vazio, usa o valor do input correspondente (fallback)
+        const name = ((data.get('expense') ?? expenseInput.value) || '').toString().trim();
+        const category = ((data.get('category') ?? categorySelect.value) || '').toString();
+        const amount = parseBRL(((data.get('amount') ?? amountInput.value) || '').toString());
+
+        if (!name) {
+          alert('Informe o nome da despesa.');
+          expenseInput.focus();
+          return;
+        }
+        if (!category) {
+          alert('Selecione a categoria.');
+          categorySelect.focus();
+          return;
+        }
+        if (!amount || amount <= 0) {
+          alert('Informe um valor válido.');
+          amountInput.focus();
+          return;
+        }
+
+        const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
+        const item = { id, name, category, amount };
+        expenses.push(item);
+
+        // adiciona no DOM
+        listEl.appendChild(createExpenseItemEl(item));
+        updateSummary();
+        saveToStorage(); // <- persiste após adicionar
+
+        // limpa campos
+        form.reset();
+        amountInput.value = '0,00';
+        expenseInput.focus();
+      });
+
+      // ======= boot: carrega do storage e renderiza =======
+      loadFromStorage();
+      renderList();
+      updateSummary();
+    </script>
   </body>
 </html>
+
+
